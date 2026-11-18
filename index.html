@@ -172,6 +172,13 @@
   #cards span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #cards small { font: 11.5px var(--mono); color: var(--mut); white-space: nowrap; }
 
+  .info { appearance: none; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line-strong); background: transparent; color: var(--mut); font: italic 600 12px/1 Georgia, serif; cursor: pointer; padding: 0; margin: 0 4px 0 -4px; }
+  .info:hover { color: var(--fg); border-color: var(--fg); }
+  .pop { margin: 0; inset: auto; position: fixed; width: min(300px, calc(100vw - 32px)); padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--fg); font-size: 13px; box-shadow: 0 8px 24px oklch(0.2 0.02 60 / .18); }
+  .pop p { margin: 0; }
+  .pop p + p { margin-top: 8px; }
+  @media (pointer: coarse) { .info { width: 28px; height: 28px; } }
+
   /* Camera viewfinder */
   dialog#cam { padding: 0; border: 0; margin: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; background: #0d0b0a; color: oklch(0.95 0.01 75); overflow: hidden; }
   dialog#cam::backdrop { background: #0d0b0a; }
@@ -216,6 +223,11 @@
       </div>
       <div class="group">
         <span class="lbl">Measure</span>
+        <button class="info" popovertarget="modeInfo" aria-label="Lines or points?">i</button>
+        <div popover id="modeInfo" class="pop">
+          <p><b>Lines</b> run across the whole card. Quick, but the card has to be straight.</p>
+          <p><b>Points</b> measure at two spots per side. More precise, slight tilt doesn’t matter, and you see if the print is crooked.</p>
+        </div>
         <div class="seg" role="group" aria-label="Measuring mode">
           <button data-mode="lines" title="4 lines across the whole card per axis">Lines</button>
           <button data-mode="points" title="2 segments with 4 points per axis">Points</button>
@@ -820,6 +832,14 @@ document.getElementById('warp').onclick = startWarp;
 document.getElementById('warpApply').onclick = applyWarp;
 document.getElementById('warpCancel').onclick = () => { endWarp(); layout(); draw(); };
 undoBtn.onclick = undoWarp;
+
+// Place the info popover under its button (no CSS anchor positioning needed).
+document.getElementById('modeInfo').addEventListener('toggle', e => {
+  if (e.newState !== 'open') return;
+  const b = document.querySelector('[popovertarget=modeInfo]').getBoundingClientRect(), p = e.target;
+  p.style.top = b.bottom + 8 + 'px';
+  p.style.left = Math.max(16, Math.min(b.left - 12, innerWidth - p.offsetWidth - 16)) + 'px';
+});
 
 // ---- Camera with card frame -------------------------------------------------
 const camDlg = document.getElementById('cam'), camVideo = document.getElementById('camVideo'), camFrame = document.getElementById('camFrame');
