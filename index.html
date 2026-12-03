@@ -219,6 +219,7 @@
         <label class="btn primary">Load photo<input type="file" accept="image/*" id="file" hidden></label>
         <button class="btn" data-cam title="Take a photo with a card frame overlay">Camera</button>
         <input type="file" accept="image/*" capture="environment" id="file3" hidden>
+        <button class="btn" id="crop" title="Cut the photo down to the card">Crop</button>
         <button class="btn" id="warp" title="Correct perspective from the 4 card corners">Straighten</button>
       </div>
       <div class="group">
@@ -253,6 +254,11 @@
         <button class="btn ghost" id="rot0">0°</button>
       </div>
     </div>
+    <div class="notice" id="cropbar" hidden>
+      <p><strong>Crop:</strong> drag a rectangle around the card, or move its corners.</p>
+      <button class="btn primary" id="cropApply">Apply</button>
+      <button class="btn" id="cropCancel">Cancel</button>
+    </div>
     <div class="notice" id="warpbar" hidden>
       <p><strong>Set corners:</strong> drag the 4 yellow points onto the card corners; for rounded corners, use where the edges would meet.</p>
       <select id="fmt" aria-label="Card format">
@@ -282,7 +288,8 @@
         <li><b>Points:</b> 2 segments per axis, each outer, inner, inner, outer. The result is their average; segments may be slightly tilted.</li>
         <li><b>Rotate:</b> <kbd>Q</kbd> / <kbd>E</kbd> ±0.01°, with <kbd>Shift</kbd> ±0.1°, with <kbd>Alt</kbd> ±0.001°.</li>
         <li><b>Loupe:</b> <kbd>L</kbd> cycles off, corner, cursor. Zoom with the slider or the mouse wheel over the image.</li>
-        <li><b>Straighten:</b> for cards photographed at an angle. The original is kept.</li>
+        <li><b>Crop:</b> cut the photo down to the card first, so it fills the view and points are easier to place.</li>
+        <li><b>Straighten:</b> for cards photographed at an angle. The original is kept. The inner lines start at the usual border width; once you correct them, that width is remembered for the next card.</li>
         <li><b>Camera:</b> fit the card inside the frame; the photo is cropped around it and the lines start on the frame.</li>
       <li>A new photo on a side that already has one creates a new card.</li>
       </ul>
@@ -370,6 +377,7 @@ const save = () => { try { localStorage.setItem('cc-cards', JSON.stringify(DB));
 
 let W = 0, H = 0, dpr = 1, sel = null, drag = null, loupe = null;
 let lupeZ = 4; try { lupeZ = +localStorage.getItem('cc-lupe-z') || 4; } catch {}
+let cropEdit = null; // { rect: [x0, y0, x1, y1] } in image px
 let warpEdit = null; // { img: original, prev: image shown before, corners: [[x,y] ×4] in original image px, TL TR BR BL }
 let lupeMode; try { lupeMode = localStorage.getItem('cc-lupe'); } catch {}
 if (!['off', 'corner', 'cursor'].includes(lupeMode)) lupeMode = 'off';
@@ -433,7 +441,7 @@ function scene(lw) {
   if (img) {
     const k = W / bbox(img)[0];
     ctx.save();
-    ctx.translate(W / 2, H / 2); ctx.rotate((warpEdit ? 0 : s.angle) * Math.PI / 180);
+    ctx.translate(W / 2, H / 2); ctx.rotate((warpEdit || cropEdit ? 0 : s.angle) * Math.PI / 180);
     ctx.drawImage(img, -img.width * k / 2, -img.height * k / 2, img.width * k, img.height * k);
     ctx.restore();
   } else return; // empty state is an HTML overlay; no lines without a photo
@@ -447,7 +455,8 @@ function scene(lw) {
     else { ctx.moveTo(0, f * H); ctx.lineTo(W, f * H); }
     ctx.stroke();
   };
-  if (warpEdit) drawCorners(lw);
+  if (cropEdit) drawCrop(lw);
+  else if (warpEdit) drawCorners(lw);
   else if (s.mode === 'points') {
     ctx.setLineDash([]);
     for (const k of ['lr', 'tb']) s.pts[k].forEach((row, j) => {
@@ -471,6 +480,22 @@ function scene(lw) {
 }
 
 const toCanvas = ([x, y]) => { const img = imgs[side], k = W / bbox(img)[0]; return [W / 2 + (x - img.width / 2) * k, H / 2 + (y - img.height / 2) * k]; };
+const toImage = ([cx, cy]) => { const img = imgs[side], k = W / bbox(img)[0]; return [(cx - W / 2) / k + img.width / 2, (cy - H / 2) / k + img.height / 2]; };
+const CROP_IDX = [[0, 1], [2, 1], [2, 3], [0, 3]]; // rect indices of corner TL TR BR BL
+const cropCorner = i => [cropEdit.rect[CROP_IDX[i][0]], cropEdit.rect[CROP_IDX[i][1]]];
+function drawCrop(lw) {
+  const [ax, ay] = toCanvas(cropCorner(0)), [bx, by] = toCanvas(cropCorner(2));
+  const x = Math.min(ax, bx), y = Math.min(ay, by), w = Math.abs(bx - ax), h = Math.abs(by - ay);
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(10,8,6,.6)';
+  ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.rect(x, y, w, h); ctx.fill('evenodd');
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = lw; ctx.strokeRect(x, y, w, h);
+  [0, 1, 2, 3].forEach(i => {
+    const [px, py] = toCanvas(cropCorner(i)), r = 6 * lw;
+    ctx.fillStyle = sel?.r === i ? '#fff' : '#e8603c';
+    ctx.fillRect(px - r, py - r, 2 * r, 2 * r);
+  });
+}
 function drawCorners(lw) {
   const P = warpEdit.corners.map(toCanvas);
   ctx.setLineDash([]); ctx.strokeStyle = '#facc15'; ctx.lineWidth = lw;
@@ -503,6 +528,10 @@ function draw() {
 
 function hit(x, y, tol) {
   let best = null, d = tol;
+  if (cropEdit) {
+    [0, 1, 2, 3].forEach(i => { const [cx, cy] = toCanvas(cropCorner(i)), dd = Math.hypot(cx - x, cy - y); if (dd < d) { d = dd; best = { r: i }; } });
+    return best;
+  }
   if (warpEdit) {
     warpEdit.corners.forEach((p, i) => { const [cx, cy] = toCanvas(p), dd = Math.hypot(cx - x, cy - y); if (dd < d) { d = dd; best = { c: i }; } });
     return best;
@@ -520,11 +549,12 @@ function hit(x, y, tol) {
 
 const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 const clamp = v => Math.min(1, Math.max(0, v));
-const focusOf = (s, x, y) => s.c !== undefined ? (p => ({ x: p[0], y: p[1] }))(toCanvas(warpEdit.corners[s.c])) : s.k ? { x: st().pts[s.k][s.j][s.i][0] * W, y: st().pts[s.k][s.j][s.i][1] * H } : s.axis === 'v' ? { x: st().v[s.i] * W, y } : { x, y: st().h[s.i] * H };
+const focusOf = (s, x, y) => s.r !== undefined ? (p => ({ x: p[0], y: p[1] }))(toCanvas(cropCorner(s.r))) : s.c !== undefined ? (p => ({ x: p[0], y: p[1] }))(toCanvas(warpEdit.corners[s.c])) : s.k ? { x: st().pts[s.k][s.j][s.i][0] * W, y: st().pts[s.k][s.j][s.i][1] * H } : s.axis === 'v' ? { x: st().v[s.i] * W, y } : { x, y: st().h[s.i] * H };
 
 cv.addEventListener('pointerdown', e => {
   const [x, y] = pos(e);
   sel = hit(x, y, e.pointerType === 'touch' ? 24 : 10);
+  if (!sel && cropEdit) { const p = toImage([x, y]); cropEdit.rect = [p[0], p[1], p[0], p[1]]; sel = { r: 2 }; }
   if (sel) { drag = { x, y }; cv.setPointerCapture(e.pointerId); loupe = focusOf(sel, x, y); }
   draw();
 });
@@ -532,17 +562,18 @@ cv.addEventListener('pointermove', e => {
   const [x, y] = pos(e);
   if (!drag) {
     if (lupeMode !== 'off') { loupe = { x, y, free: lupeMode === 'cursor' }; cv.style.cursor = lupeMode === 'cursor' ? 'none' : 'crosshair'; draw(); return; }
-    const h = hit(x, y, 10); cv.style.cursor = h ? (h.axis === 'v' ? 'col-resize' : 'row-resize') : 'default'; return;
+    const h = hit(x, y, 10); cv.style.cursor = h ? (h.axis === 'v' ? 'col-resize' : h.axis === 'h' ? 'row-resize' : 'move') : cropEdit ? 'crosshair' : 'default'; return;
   }
   const fine = e.altKey ? 0.1 : 1, s = st();
-  if (sel.c !== undefined) { const k = W / bbox(imgs[side])[0], p = warpEdit.corners[sel.c]; p[0] += (x - drag.x) * fine / k; p[1] += (y - drag.y) * fine / k; }
+  if (sel.r !== undefined) { const k = W / bbox(imgs[side])[0], [ix, iy] = CROP_IDX[sel.r]; cropEdit.rect[ix] += (x - drag.x) * fine / k; cropEdit.rect[iy] += (y - drag.y) * fine / k; }
+  else if (sel.c !== undefined) { const k = W / bbox(imgs[side])[0], p = warpEdit.corners[sel.c]; p[0] += (x - drag.x) * fine / k; p[1] += (y - drag.y) * fine / k; }
   else if (sel.k) { const p = s.pts[sel.k][sel.j][sel.i]; p[0] = clamp(p[0] + (x - drag.x) * fine / W); p[1] = clamp(p[1] + (y - drag.y) * fine / H); }
   else if (sel.axis === 'v') s.v[sel.i] = clamp(s.v[sel.i] + (x - drag.x) * fine / W);
   else s.h[sel.i] = clamp(s.h[sel.i] + (y - drag.y) * fine / H);
   drag = { x, y }; loupe = focusOf(sel, x, y);
   draw(); update();
 });
-const endDrag = () => { if (!drag) return; drag = null; loupe = lupeMode === 'corner' ? { ...loupe, free: false } : null; save(); draw(); };
+const endDrag = () => { if (!drag) return; drag = null; loupe = lupeMode === 'corner' ? { ...loupe, free: false } : null; learnBorder(); save(); draw(); };
 cv.addEventListener('pointerup', endDrag);
 cv.addEventListener('pointercancel', endDrag);
 cv.addEventListener('pointerleave', () => { if (lupeMode === 'cursor' && !drag) { loupe = null; draw(); } }); // corner lens keeps its last spot
@@ -558,6 +589,12 @@ cv.addEventListener('keydown', e => {
   const step = e.shiftKey ? 2 : 0.25, s = st();
   const d = { ArrowLeft: -step, ArrowRight: step, ArrowUp: -step, ArrowDown: step }[e.key];
   if (d === undefined) return;
+  if (sel.r !== undefined) {
+    e.preventDefault();
+    const k = W / bbox(imgs[side])[0], [ix, iy] = CROP_IDX[sel.r];
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') cropEdit.rect[ix] += d / k; else cropEdit.rect[iy] += d / k;
+    loupe = focusOf(sel); draw(); return;
+  }
   if (sel.c !== undefined) {
     e.preventDefault();
     const k = W / bbox(imgs[side])[0], p = warpEdit.corners[sel.c];
@@ -568,14 +605,14 @@ cv.addEventListener('keydown', e => {
     e.preventDefault();
     const p = s.pts[sel.k][sel.j][sel.i], horiz = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
     if (horiz) p[0] = clamp(p[0] + d / W); else p[1] = clamp(p[1] + d / H);
-    loupe = focusOf(sel); save(); draw(); update(); return;
+    loupe = focusOf(sel); learnBorder(); save(); draw(); update(); return;
   }
   if ((sel.axis === 'v') !== (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
   e.preventDefault();
   if (sel.axis === 'v') s.v[sel.i] = clamp(s.v[sel.i] + d / W);
   else s.h[sel.i] = clamp(s.h[sel.i] + d / H);
   loupe = sel.axis === 'v' ? { x: s.v[sel.i] * W, y: H / 2 } : { x: W / 2, y: s.h[sel.i] * H };
-  save(); draw(); update();
+  learnBorder(); save(); draw(); update();
 });
 cv.addEventListener('keyup', () => { if (loupe && !drag && lupeMode === 'off') { loupe = null; draw(); } });
 
@@ -588,11 +625,14 @@ function ratio(arr) {
   return [p, 100 - p];
 }
 // Point mode: project the 4 points onto their own segment, so a slightly tilted segment (or card) cancels out.
-function segRatio(row, ar) {
+function segT(row, ar) {
   const P = row.map(([x, y]) => [x, y * ar]);
   const ux = P[3][0] - P[0][0], uy = P[3][1] - P[0][1], L = Math.hypot(ux, uy) || 1;
-  return ratio(P.map(([x, y]) => ((x - P[0][0]) * ux + (y - P[0][1]) * uy) / L));
+  return P.map(([x, y]) => ((x - P[0][0]) * ux + (y - P[0][1]) * uy) / L);
 }
+const segRatio = (row, ar) => ratio(segT(row, ar));
+// Both borders together as a share of the outer card width along that axis.
+const borderShare = arr => { const [a, b, c, d] = [...arr].sort((x, y) => x - y); return (b - a + d - c) / ((d - a) || 1); };
 function measure(s) {
   if (s.mode === 'points') {
     const ar = s.ar || 1.4, avg = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -651,14 +691,14 @@ function renderList() {
 }
 
 function switchSide(s) {
-  endWarp();
+  endWarp(); endCrop();
   side = s; sel = null;
   document.querySelectorAll('[data-side]').forEach(b => b.setAttribute('aria-pressed', b.dataset.side === s));
   syncAngle(); syncMode(); layout(); draw(); update();
 }
 
 async function selectCard(id) {
-  endWarp();
+  endWarp(); endCrop();
   DB.cur = id; sel = null; nameEl.value = card().name; save();
   await loadImages();
   switchSide(side);
@@ -675,7 +715,7 @@ document.querySelectorAll('[data-side]').forEach(b => b.onclick = () => switchSi
 document.getElementById('file3').onchange = document.getElementById('file2').onchange = document.getElementById('file').onchange = e => { const f = e.target.files[0]; if (f) setImage(f); e.target.value = ''; };
 document.getElementById('reset').onclick = () => { card()[side] = { ...DEF(), angle: st().angle, mode: st().mode, ar: st().ar }; sel = null; save(); draw(); update(); };
 const syncMode = () => document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === st().mode));
-document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { if (warpEdit) return; st().mode = b.dataset.mode; sel = null; syncMode(); save(); draw(); update(); });
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { if (warpEdit || cropEdit) return; st().mode = b.dataset.mode; sel = null; syncMode(); save(); draw(); update(); });
 angleEl.oninput = () => setAngle(+angleEl.value);
 angleNum.onchange = () => setAngle(+angleNum.value || 0);
 document.getElementById('rotL').onclick = e => setAngle(st().angle - rotStep(e));
@@ -717,6 +757,54 @@ document.getElementById('del').onclick = async () => {
   if (!DB.list.length) DB.list.push(newCard(1));
   selectCard(DB.list[0].id);
 };
+
+// ---- Crop ----------------------------------------------------------------------
+const cropBar = document.getElementById('cropbar');
+function endCrop() { if (!cropEdit) return; cropEdit = null; sel = null; cropBar.hidden = true; }
+function startCrop() {
+  const img = imgs[side];
+  if (!img || cropEdit) return;
+  endWarp(); sel = null; layout();
+  const s = st(), [x0, y0] = toImage([s.v[0] * W, s.h[0] * H]), [x1, y1] = toImage([s.v[3] * W, s.h[3] * H]);
+  const px = (x1 - x0) * .08, py = (y1 - y0) * .06; // start a little outside the outer lines
+  cropEdit = { rect: [Math.max(0, x0 - px), Math.max(0, y0 - py), Math.min(img.width, x1 + px), Math.min(img.height, y1 + py)] };
+  cropBar.hidden = false; draw();
+}
+async function applyCrop() {
+  const img = imgs[side], r = cropEdit.rect, s = st();
+  const x0 = Math.max(0, Math.min(r[0], r[2])), y0 = Math.max(0, Math.min(r[1], r[3]));
+  const x1 = Math.min(img.width, Math.max(r[0], r[2])), y1 = Math.min(img.height, Math.max(r[1], r[3]));
+  if (x1 - x0 < 20 || y1 - y0 < 20) { msg.textContent = 'Crop area is too small.'; return; }
+  const c = document.createElement('canvas');
+  c.width = Math.round(x1 - x0); c.height = Math.round(y1 - y0);
+  c.getContext('2d').drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
+  const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.92));
+  msg.textContent = '';
+  try { await imgPut(imgKey(), blob); } catch { msg.textContent = 'Cropped photo could not be saved.'; }
+  endCrop();
+  URL.revokeObjectURL(img.src); imgs[side] = await blobImg(blob);
+  card()[side] = { ...DEF(), mode: s.mode, warp: s.warp }; // ponytail: no undo for crop; load the photo again to start over
+  save(); switchSide(side);
+}
+document.getElementById('crop').onclick = startCrop;
+document.getElementById('cropApply').onclick = applyCrop;
+document.getElementById('cropCancel').onclick = () => { endCrop(); layout(); draw(); };
+
+// ---- Border width memory -----------------------------------------------------------
+// Total border (left+right, top+bottom) in mm. Estimate for modern Pokémon cards; replaced by what the user measures.
+const BORDER_DEFAULT = { front: [6, 6], back: [8, 8] };
+const learnedBorders = () => { try { return JSON.parse(localStorage.getItem('cc-border')) || {}; } catch { return {}; } };
+function learnBorder() {
+  const s = st();
+  if (!s.warp || !imgs[side] || warpEdit || cropEdit) return; // only a straightened card has known mm geometry
+  const [cw, ch] = s.warp.fmt.split('x').map(Number), ar = s.ar || 1.4;
+  const avg = rows => rows.reduce((t, r) => t + borderShare(segT(r, ar)), 0) / rows.length;
+  const lr = (s.mode === 'points' ? avg(s.pts.lr) : borderShare(s.v)) * cw;
+  const tb = (s.mode === 'points' ? avg(s.pts.tb) : borderShare(s.h)) * ch;
+  if (!(lr > 0.5 && lr < 25 && tb > 0.5 && tb < 25)) return;
+  const all = learnedBorders(); all[s.warp.fmt + ':' + side] = [lr, tb];
+  try { localStorage.setItem('cc-border', JSON.stringify(all)); } catch {}
+}
 
 // ---- Perspective correction --------------------------------------------------
 // Homography H with H·src[i] ∝ dst[i] (8 unknowns, h33 = 1), solved by Gauss-Jordan.
@@ -779,6 +867,7 @@ function endWarp() {
 async function startWarp() {
   const s = st(), prev = imgs[side];
   if (!prev || warpEdit) return;
+  endCrop();
   let img = prev;
   if (s.warp) { const b = await imgGet(imgKey() + ':orig').catch(() => null); if (b) img = await blobImg(b); }
   sel = null; imgs[side] = img; layout();
@@ -792,9 +881,9 @@ async function startWarp() {
 }
 
 // Put lines and points onto the known card rectangle of a freshly warped image.
-function fitToCard({ x: X, y: Y, w, h }) {
+function fitToCard({ x: X, y: Y, w, h, bx = .05, by = .04 }) {
   const s = st(), fx = x => toCanvas([x, 0])[0] / W, fy = y => toCanvas([0, y])[1] / H;
-  const xs = [X, X + w * .05, X + w * .95, X + w].map(fx), ys = [Y, Y + h * .04, Y + h * .96, Y + h].map(fy);
+  const xs = [X, X + w * bx, X + w * (1 - bx), X + w].map(fx), ys = [Y, Y + h * by, Y + h * (1 - by), Y + h].map(fy);
   s.v = xs; s.h = ys;
   s.pts = { lr: [.3, .7].map(t => xs.map(x => [x, fy(Y + h * t)])), tb: [.3, .7].map(t => ys.map(y => [fx(X + w * t), y])) };
 }
@@ -815,7 +904,9 @@ async function applyWarp() {
   warpEdit = null; warpBar.hidden = true;
   imgs[side] = await blobImg(blob);
   card()[side] = { ...DEF(), mode: s.mode, warp: { corners, fmt } };
-  switchSide(side); fitToCard({ x: res.m, y: res.m, w: res.w, h: res.h }); save(); draw(); update();
+  // Inner lines start centered at the border width learned from earlier cards (per format and side), else a Pokémon estimate.
+  const [lrMM, tbMM] = learnedBorders()[fmt + ':' + side] || BORDER_DEFAULT[side];
+  switchSide(side); fitToCard({ x: res.m, y: res.m, w: res.w, h: res.h, bx: lrMM / 2 / a, by: tbMM / 2 / b }); save(); draw(); update();
 }
 
 async function undoWarp() {
@@ -911,6 +1002,7 @@ console.assert(aogPts({ lr: [53.4, 46.6], tb: [55.9, 44.1], worst: 55.9 }) === 9
 console.assert(Math.abs(segRatio([[0, 0], [3, 0.3], [10, 1], [12, 1.2]], 1)[0] - 60) < 1e-9, 'tilted segment keeps 60/40');
 { const q = [[10, 20], [110, 5], [130, 160], [0, 140]], hh = homography([[0, 0], [1, 0], [1, 1], [0, 1]], q), r = applyH(hh, 1, 1);
   console.assert(Math.abs(r[0] - 130) < 1e-6 && Math.abs(r[1] - 160) < 1e-6, 'homography maps corners'); }
+console.assert(Math.abs(borderShare([0, 3, 60, 63]) - 6 / 63) < 1e-9, 'border share');
 console.assert(grade(60, GRADES.front.PSA) === 9 && grade(55, GRADES.front.PSA) === 10 && grade(71, GRADES.front.PSA) === null, 'grade thresholds');
 
 (async () => {

@@ -10,7 +10,8 @@ Measure the centering of trading cards (Pokémon, One Piece, MTG, Lorcana, Yu-Gi
 - Take a photo in the browser with a card frame overlay; the shot is cropped around the frame.
 - Measure with lines, or with two 4-point segments per axis (averaged, tolerant to slight tilt).
 - Fine rotation down to 0.001°.
-- Perspective correction from the four card corners (63 × 88 mm or 59 × 86 mm); the original photo is kept.
+- Crop the photo down to the card before measuring.
+- Perspective correction from the four card corners (63 × 88 mm or 59 × 86 mm); the original photo is kept. Inner lines then start at the border width you measured last.
 - Loupe in the corner or at the cursor, zoom 1.5× to 12×.
 - Multiple cards with front and back, stored in the browser (nothing is uploaded).
 - Grades for PSA, CGC, BGS, SGC, TAG and EDGE, plus AOG centering points.
