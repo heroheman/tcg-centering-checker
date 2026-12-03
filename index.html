@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Centering · Card Workshop</title>
+<meta name="description" content="Measure the centering of trading cards from a photo.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#f4f1ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#211d1a" media="(prefers-color-scheme: dark)">
 <style>
   :root {
     --bg: oklch(0.955 0.008 75);
@@ -71,7 +77,7 @@
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin-bottom: 12px; }
   .group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .group > .lbl { font: 11px/1 var(--mono); color: var(--mut); letter-spacing: .06em; text-transform: uppercase; margin-right: 4px; }
-  .btn, select, input[type=number], input[type=text] {
+  .btn, select, input[type=number], input[type=text], input[type=url] {
     font: inherit; font-size: 13px; color: var(--fg); background: var(--surface);
     border: 1px solid var(--line); border-radius: 6px; height: 34px;
     transition: border-color .15s var(--ease), background-color .15s var(--ease);
@@ -85,7 +91,7 @@
   .btn.ghost:hover { color: var(--fg); background: var(--sunken); }
   .btn.icon { width: 34px; padding: 0; font-size: 15px; }
   .btn:disabled { opacity: .45; cursor: not-allowed; }
-  select, input[type=number], input[type=text] { padding: 0 10px; }
+  select, input[type=number], input[type=text], input[type=url] { padding: 0 10px; }
   input[type=number] { width: 78px; font-family: var(--mono); text-align: right; }
   input[type=range] { accent-color: var(--accent); width: 150px; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -106,9 +112,13 @@
     .stage { padding: 8px; min-height: 300px; }
     .rot input[type=range] { flex-basis: calc(100% - 78px); }
     .rot #rotL { margin-left: 78px; } /* second row lines up under the slider */
+    .load { display: grid; grid-template-columns: repeat(6, 1fr); } /* 3 + 2 even buttons instead of a lone wrap */
+    .load > .btn { grid-column: span 2; }
+    .load > #crop, .load > #warp { grid-column: span 3; }
+    .load:has(> [data-paste][hidden]) > .btn { grid-column: span 3; } /* no clipboard API: 2 + 2 */
   }
   @media (pointer: coarse) {
-    .btn, select, input[type=number], input[type=text] { height: 42px; }
+    .btn, select, input[type=number], input[type=text], input[type=url] { height: 42px; }
     .btn.icon { width: 42px; }
     .seg button { height: 36px; padding: 0 14px; }
     input[type=range] { width: 180px; }
@@ -200,23 +210,76 @@
   .shutter { width: 70px; height: 70px; border-radius: 50%; border: 4px solid oklch(0.97 0.005 75); background: oklch(0.97 0.005 75); box-shadow: inset 0 0 0 4px #0d0b0a; cursor: pointer; transition: transform .12s var(--ease); }
   .shutter:active { transform: scale(.94); }
 
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  /* Header right, result actions, source link */
+  .top-r { display: flex; align-items: center; gap: 8px; }
+  .actions { display: flex; gap: 8px; margin-top: 8px; }
+  .actions .btn { flex: 1; }
+  .cardbar.src { margin-top: 6px; }
+  a.btn { text-decoration: none; }
+  .readout .meta a { color: var(--mut); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .readout .meta a:hover { color: var(--accent); }
+
+  /* Pristine rows */
+  tr.pristine td { background: color-mix(in oklch, var(--ok) 11%, transparent); color: var(--ok); }
+  tr.pristine.fresh td { animation: tint .6s var(--ease); }
+  @keyframes tint { from { background: color-mix(in oklch, var(--ok) 32%, transparent); } }
+  .badge { display: inline-block; margin-left: 6px; font: 600 10px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 3px 5px; border-radius: 4px; border: 1px solid currentColor; vertical-align: 1px; }
+
+  /* Settings sheet */
+  dialog.sheet {
+    width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 4px 20px 20px; overflow: auto;
+    border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--fg);
+    box-shadow: 0 24px 48px oklch(0.2 0.02 60 / .22);
+    opacity: 0; translate: 0 10px;
+    transition: opacity .2s var(--ease), translate .25s var(--ease), display .25s allow-discrete, overlay .25s allow-discrete;
+  }
+  dialog.sheet[open] { opacity: 1; translate: 0 0; }
+  @starting-style { dialog.sheet[open] { opacity: 0; translate: 0 10px; } }
+  dialog.sheet::backdrop { background: oklch(0.18 0.01 60 / 0); transition: background-color .25s var(--ease), display .25s allow-discrete, overlay .25s allow-discrete; }
+  dialog.sheet[open]::backdrop { background: oklch(0.18 0.01 60 / .4); }
+  @starting-style { dialog.sheet[open]::backdrop { background: oklch(0.18 0.01 60 / 0); } }
+  .sheet-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 0 4px; }
+  .sheet-head h2 { font: 650 17px/1.2 var(--sans); color: var(--fg); letter-spacing: 0; text-transform: none; margin: 0; }
+  .sheet section { padding-top: 14px; }
+  .sheet h3 { font: 11px/1 var(--mono); color: var(--mut); letter-spacing: .06em; text-transform: uppercase; margin: 0 0 4px; font-weight: 500; }
+  .opt { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; padding: 12px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .opt b { font-weight: 600; }
+  .opt small, .note { display: block; color: var(--mut); font-size: 12.5px; line-height: 1.45; margin: 2px 0 0; }
+  .note:empty { display: none; }
+  .sheet .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .switch { appearance: none; flex: none; position: relative; width: 38px; height: 22px; margin: 2px 0 0; border-radius: 11px; background: var(--line-strong); cursor: pointer; transition: background-color .2s var(--ease); }
+  .switch::before { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px oklch(0.2 0.02 60 / .3); transition: translate .22s var(--ease); }
+  .switch:checked { background: var(--accent); }
+  .switch:checked::before { translate: 16px 0; }
+  @media (max-width: 640px) {
+    dialog.sheet { width: 100vw; max-width: none; margin: auto 0 0; border-radius: 14px 14px 0 0; border-width: 1px 0 0; padding-bottom: max(20px, env(safe-area-inset-bottom)); translate: 0 40px; }
+    @starting-style { dialog.sheet[open] { translate: 0 40px; } }
+    .top-r { margin-left: auto; }
+  }
+
+  @media (prefers-reduced-motion: reduce) { *, *::before, ::backdrop { transition: none !important; animation: none !important; } }
 </style>
 </head>
 <body>
 <div class="app">
 <header class="top">
   <div class="brand"><h1>Centering</h1><span>Measuring workshop for trading cards</span></div>
-  <div class="seg" role="group" aria-label="Card side">
-    <button data-side="front">Front</button>
-    <button data-side="back">Back</button>
+  <div class="top-r">
+    <div class="seg" role="group" aria-label="Card side">
+      <button data-side="front">Front</button>
+      <button data-side="back">Back</button>
+    </div>
+    <button class="btn icon ghost" id="openSettings" aria-label="Settings" title="Settings">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+    </button>
   </div>
 </header>
 <main id="drop">
   <section aria-label="Measuring area">
     <div class="toolbar">
-      <div class="group">
+      <div class="group load">
         <label class="btn primary">Load photo<input type="file" accept="image/*" id="file" hidden></label>
+        <button class="btn" data-paste title="Paste a photo from the clipboard">Paste</button>
         <button class="btn" data-cam title="Take a photo with a card frame overlay">Camera</button>
         <input type="file" accept="image/*" capture="environment" id="file3" hidden>
         <button class="btn" id="crop" title="Cut the photo down to the card">Crop</button>
@@ -273,8 +336,8 @@
       <div class="canvas-wrap"><canvas id="cv" tabindex="0" aria-label="Card photo with measuring lines"></canvas></div>
       <div class="empty" id="empty" hidden>
         <strong>Drop a card photo here</strong>
-        <div class="group"><label class="btn primary">Load photo<input type="file" accept="image/*" id="file2" hidden></label><button class="btn" data-cam>Take photo</button></div>
-        <span>or paste from the clipboard (⌘/Ctrl + V)</span>
+        <div class="group"><label class="btn primary">Load photo<input type="file" accept="image/*" id="file2" hidden></label><button class="btn" data-cam>Take photo</button><button class="btn" data-paste>Paste</button></div>
+        <span>or press ⌘/Ctrl + V</span>
       </div>
     </div>
     <div class="below">
@@ -284,7 +347,7 @@
     <details class="help">
       <summary>How to use</summary>
       <ul>
-        <li>Drag lines or points. Hold <kbd>Alt</kbd> to move 10× finer; nudge the selected one with the arrow keys (<kbd>Shift</kbd> = coarse).</li>
+        <li>Drag lines or points. On release they snap to the nearest edge (switch off in Settings). Hold <kbd>Alt</kbd> to move 10× finer without snapping; nudge the selected one with the arrow keys (<kbd>Shift</kbd> = coarse).</li>
         <li><b>Points:</b> 2 segments per axis, each outer, inner, inner, outer. The result is their average; segments may be slightly tilted.</li>
         <li><b>Rotate:</b> <kbd>Q</kbd> / <kbd>E</kbd> ±0.01°, with <kbd>Shift</kbd> ±0.1°, with <kbd>Alt</kbd> ±0.001°.</li>
         <li><b>Loupe:</b> <kbd>L</kbd> cycles off, corner, cursor. Zoom with the slider or the mouse wheel over the image.</li>
@@ -296,13 +359,22 @@
     </details>
   </section>
   <aside aria-label="Result">
-    <div class="readout" id="result"></div>
+    <div>
+      <div class="readout" id="result"></div>
+      <div class="actions">
+        <button class="btn" id="share" title="Image with photo, lines and grades">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 13v6h14v-6"/></svg>
+          Share result image
+        </button>
+      </div>
+    </div>
     <div>
       <h2>Best possible centering grade</h2>
       <table id="grades"></table>
       <details class="fine">
         <summary>How it is calculated</summary>
         <p>The worse axis counts. Thresholds: edgegrading.com (PSA since 2025, BGS, SGC, EDGE), cgccards.com (CGC; back from grade 8 down is unpublished, assumed as PSA), taggrading.com (TAG, TCG back). At BGS the 10 is “Pristine”, Gem Mint is 9.5.</p>
+          <p>Pristine (optional in Settings): TAG front 51/49, back 52/48; CGC 50/50 front, read as up to 51/49, back as for the 10; BGS 10.</p>
         <p>AOG scores 0 to 100: per axis a 5 % difference is free, each further percent costs one point. Off-center (OC) at 50 or less, or 2/3 to 1/3. “Total” weights front 100 %, back 70 %.</p>
       </details>
     </div>
@@ -313,10 +385,46 @@
         <button class="btn" id="new" title="New card">New</button>
         <button class="btn ghost" id="del" title="Delete card">Delete</button>
       </div>
+      <div class="cardbar src">
+        <input type="url" id="srcUrl" placeholder="Source link: Cardmarket, eBay …" aria-label="Source link" inputmode="url" autocomplete="off">
+        <a class="btn icon" id="srcOpen" target="_blank" rel="noopener noreferrer" aria-label="Open source link" title="Open source link" hidden>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/></svg>
+        </a>
+      </div>
       <ul id="cards"></ul>
     </div>
   </aside>
 </main>
+<dialog id="settings" class="sheet" aria-labelledby="setTitle">
+  <form method="dialog" class="sheet-head">
+    <h2 id="setTitle">Settings</h2>
+    <button class="btn icon ghost" aria-label="Close">✕</button>
+  </form>
+  <section>
+    <h3>Measuring</h3>
+    <label class="opt">
+      <span><b>Snap to edges</b><small>Lines and points jump to the nearest edge when you let go. Holding <kbd>Alt</kbd> while dragging skips it.</small></span>
+      <input type="checkbox" class="switch" id="optSnap">
+    </label>
+    <label class="opt">
+      <span><b>Show Pristine</b><small>Highlights a grader’s row when the card reaches its Pristine tier above Gem Mint.</small></span>
+      <input type="checkbox" class="switch" id="optPristine">
+    </label>
+  </section>
+  <section>
+    <h3>Backup</h3>
+    <p class="note">Cards and photos live only in this browser. Save a backup file to move them to another device or keep them safe.</p>
+    <div class="row">
+      <button class="btn" id="backupOut">Save backup</button>
+      <label class="btn">Restore backup<input type="file" accept="application/json,.json" id="backupIn" hidden></label>
+    </div>
+    <p class="note" id="backupMsg" role="status" aria-live="polite"></p>
+  </section>
+  <section id="installSec" hidden>
+    <h3>App</h3>
+    <div class="row"><button class="btn" id="install">Install as app</button></div>
+  </section>
+</dialog>
 <dialog id="cam" aria-label="Camera">
   <video id="camVideo" playsinline muted autoplay></video>
   <div class="cam-frame" id="camFrame"><i></i><i></i><i></i><i></i></div>
@@ -335,6 +443,12 @@ const GRADES = {
   back:  { PSA:[75,90,90,90], CGC:[75,90,90,90], BGS:[50,70,80,90], SGC:[55,60,65,70], TAG:[65,75,95,99], EDGE:[70,80,90,90] },
 };
 const LABELS = [10, 9, 8, 7];
+// Max. share of the larger side for the Pristine tier above Gem Mint. CGC: 50/50 front read as ≤ 51, back unpublished (= its 10).
+const PRISTINE = { CGC: { front: 51, back: 75 }, BGS: { front: 50, back: 50 }, TAG: { front: 51, back: 52 } };
+const TOOL_URL = 'heroheman.github.io/tcg-centering-checker';
+const opt = (() => { try { return JSON.parse(localStorage.getItem('cc-opt')) || {}; } catch { return {}; } })();
+opt.snap ??= true; opt.pristine ??= false;
+const saveOpt = () => { try { localStorage.setItem('cc-opt', JSON.stringify(opt)); } catch {} };
 const MAX_ANGLE = 5; // ponytail: fixed scale for the full slider range, so rotating never moves the card under the lines
 const defPts = () => ({
   lr: [.3, .7].map(y => [.03, .08, .92, .97].map(x => [x, y])),
@@ -360,7 +474,8 @@ const imgGet = k => idbDo('readonly', s => s.get(k));
 const imgPut = (k, b) => idbDo('readwrite', s => s.put(b, k));
 const imgDel = k => idbDo('readwrite', s => s.delete(k));
 
-const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const cv = document.getElementById('cv');
+let ctx = cv.getContext('2d'); // ponytail: swapped briefly by the result image export to reuse scene()
 const angleEl = document.getElementById('angle'), angleNum = document.getElementById('angleNum');
 const msg = document.getElementById('msg'), nameEl = document.getElementById('name'), listEl = document.getElementById('cards');
 
@@ -555,7 +670,7 @@ cv.addEventListener('pointerdown', e => {
   const [x, y] = pos(e);
   sel = hit(x, y, e.pointerType === 'touch' ? 24 : 10);
   if (!sel && cropEdit) { const p = toImage([x, y]); cropEdit.rect = [p[0], p[1], p[0], p[1]]; sel = { r: 2 }; }
-  if (sel) { drag = { x, y }; cv.setPointerCapture(e.pointerId); loupe = focusOf(sel, x, y); }
+  if (sel) { drag = { x, y, touch: e.pointerType === 'touch' }; cv.setPointerCapture(e.pointerId); loupe = focusOf(sel, x, y); }
   draw();
 });
 cv.addEventListener('pointermove', e => {
@@ -570,10 +685,79 @@ cv.addEventListener('pointermove', e => {
   else if (sel.k) { const p = s.pts[sel.k][sel.j][sel.i]; p[0] = clamp(p[0] + (x - drag.x) * fine / W); p[1] = clamp(p[1] + (y - drag.y) * fine / H); }
   else if (sel.axis === 'v') s.v[sel.i] = clamp(s.v[sel.i] + (x - drag.x) * fine / W);
   else s.h[sel.i] = clamp(s.h[sel.i] + (y - drag.y) * fine / H);
-  drag = { x, y }; loupe = focusOf(sel, x, y);
+  drag = { x, y, touch: drag.touch, moved: true, alt: e.altKey }; loupe = focusOf(sel, x, y);
   draw(); update();
 });
-const endDrag = () => { if (!drag) return; drag = null; loupe = lupeMode === 'corner' ? { ...loupe, free: false } : null; learnBorder(); save(); draw(); };
+const endDrag = () => {
+  if (!drag) return;
+  const d = drag; drag = null; loupe = lupeMode === 'corner' ? { ...loupe, free: false } : null;
+  if (d.moved && !d.alt && opt.snap && snapSel(d.touch ? 12 : 8)) return; // snapping saves when its animation ends
+  learnBorder(); save(); draw();
+};
+
+// ---- Edge snapping -----------------------------------------------------------------
+// Luminance of the rotated photo at roughly image resolution, cached per image, angle and canvas size.
+let snapCache = null;
+function snapSource() {
+  const img = imgs[side], s = st(), key = [img.src, s.angle, W, H].join();
+  if (snapCache?.key === key) return snapCache;
+  const sc = Math.max(1, Math.min(bbox(img)[0] / W, Math.sqrt(6e6 / (W * H)))); // cap ~6 MP
+  const c = document.createElement('canvas'); c.width = Math.round(W * sc); c.height = Math.round(H * sc);
+  const x = c.getContext('2d', { willReadFrequently: true }), k = W / bbox(img)[0];
+  x.scale(sc, sc); x.translate(W / 2, H / 2); x.rotate(s.angle * Math.PI / 180);
+  x.drawImage(img, -img.width * k / 2, -img.height * k / 2, img.width * k, img.height * k);
+  const d = x.getImageData(0, 0, c.width, c.height).data, L = new Float32Array(c.width * c.height);
+  for (let i = 0; i < L.length; i++) L[i] = .299 * d[i * 4] + .587 * d[i * 4 + 1] + .114 * d[i * 4 + 2];
+  return snapCache = { key, L, w: c.width, h: c.height, sc };
+}
+// Offset (canvas px) along direction u from (cx, cy) to the strongest edge within ±R, averaged over a band
+// of ±band px across u. 0 when there is no clear edge.
+function edgeOffset(cx, cy, ux, uy, band, R) {
+  const { L, w, h, sc } = snapSource(), steps = Math.round(R * sc), n = Math.max(1, Math.round(band * sc)), bs = Math.max(1, Math.floor(n / 120));
+  const at = (x, y) => { x = Math.floor(x * sc); y = Math.floor(y * sc); return x < 0 || y < 0 || x >= w || y >= h ? null : L[y * w + x]; };
+  const G = [];
+  for (let k = -steps; k <= steps; k++) {
+    let sum = 0, cnt = 0;
+    for (let b = -n; b <= n; b += bs) {
+      const bx = cx - uy * b / sc, by = cy + ux * b / sc, t1 = (k + 1) / sc, t0 = (k - 1) / sc;
+      const p = at(bx + ux * t1, by + uy * t1), q = at(bx + ux * t0, by + uy * t0);
+      if (p !== null && q !== null) { sum += p - q; cnt++; }
+    }
+    G.push(cnt ? Math.abs(sum / cnt) : 0); // signed sum first: only an edge that runs along the whole band adds up
+  }
+  const i = G.indexOf(Math.max(...G)), mean = G.reduce((a, b) => a + b, 0) / G.length;
+  if (G[i] < 6 || G[i] < 2 * mean) return 0;
+  let f = 0; // sub-pixel peak from a parabola through the neighbours
+  if (i > 0 && i < G.length - 1) { const a = G[i - 1], c = G[i + 1], den = a - 2 * G[i] + c; if (den) f = .5 * (a - c) / den; }
+  return (i - steps + f) / sc;
+}
+// Snap the selected line or point. Search range stops 3 px short of its neighbours,
+// so an inner line can't jump onto the card edge next to it. Returns true when it animates.
+function snapSel(R0) {
+  const s = st();
+  if (!imgs[side] || !sel || cropEdit || warpEdit) return false;
+  const near = (p, others) => Math.min(R0, -3 + Math.min(...others.map(q => Math.hypot(q[0] - p[0], q[1] - p[1]))));
+  let off = 0, set;
+  if (sel.axis) {
+    const v = sel.axis === 'v', arr = v ? s.v : s.h, o = v ? s.h : s.v, D = v ? W : H, Dp = v ? H : W, i = sel.i, p = arr[i] * D;
+    const R = near([p, 0], arr.filter((_, j) => j !== i).map(f => [f * D, 0]));
+    const mid = (Math.min(...o) + Math.max(...o)) / 2 * Dp, band = (Math.max(...o) - Math.min(...o)) / 2 * Dp * .8;
+    off = v ? edgeOffset(p, mid, 1, 0, band, R) : edgeOffset(mid, p, 0, 1, band, R);
+    set = d => arr[i] = clamp((p + d) / D);
+  } else if (sel.k) {
+    const row = s.pts[sel.k][sel.j], i = sel.i, P = row.map(([x, y]) => [x * W, y * H]), p = P[i];
+    const ux = P[3][0] - P[0][0], uy = P[3][1] - P[0][1], l = Math.hypot(ux, uy) || 1;
+    off = edgeOffset(p[0], p[1], ux / l, uy / l, 6, near(p, P.filter((_, j) => j !== i)));
+    set = d => row[i] = [clamp((p[0] + ux / l * d) / W), clamp((p[1] + uy / l * d) / H)];
+  }
+  if (!off) return false;
+  const done = () => { learnBorder(); save(); draw(); update(); };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { set(off); done(); return true; }
+  const t0 = performance.now();
+  const step = now => { const t = Math.min(1, (now - t0) / 140); set(off * (1 - (1 - t) ** 4)); draw(); update(); t < 1 ? requestAnimationFrame(step) : done(); };
+  requestAnimationFrame(step);
+  return true;
+}
 cv.addEventListener('pointerup', endDrag);
 cv.addEventListener('pointercancel', endDrag);
 cv.addEventListener('pointerleave', () => { if (lupeMode === 'cursor' && !drag) { loupe = null; draw(); } }); // corner lens keeps its last spot
@@ -658,28 +842,46 @@ const fmt = ([a, b]) => a.toFixed(1) + ' / ' + b.toFixed(1);
 const fmtW = w => w.toFixed(1) + '/' + (100 - w).toFixed(1);
 const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+const safeUrl = u => { try { const x = new URL(/^[a-z][a-z0-9+.-]*:/i.test(u) ? u : 'https://' + u); return /^https?:$/.test(x.protocol) && x.hostname.includes('.') ? x : null; } catch { return null; } };
+
+// Per grader: grade front / back / total, and whether every measured side reaches Pristine.
+function gradeRows(c) {
+  const ms = { front: c.has.front && measure(c.front), back: c.has.back && measure(c.back) };
+  const rows = Object.keys(GRADES.front).map(co => {
+    const f = ms.front ? grade(ms.front.worst, GRADES.front[co]) : undefined;
+    const b = ms.back ? grade(ms.back.worst, GRADES.back[co]) : undefined;
+    const tot = f !== undefined && b !== undefined ? (f == null || b == null ? null : Math.min(f, b)) : undefined;
+    const P = PRISTINE[co], sides = ['front', 'back'].filter(s => ms[s]);
+    const pristine = !!P && sides.length > 0 && sides.every(s => Math.round(ms[s].worst * 10) / 10 <= P[s]);
+    return { co, f, b, tot, pristine };
+  });
+  const af = ms.front ? aogPts(ms.front) : undefined, ab = ms.back ? aogPts(ms.back) : undefined;
+  const at = af !== undefined && ab !== undefined ? Math.round((af * 1.8 + ab * 1.26) / 3.06) : undefined;
+  return { rows, aog: [af, ab, at], ms };
+}
+
+let wasPristine = new Set();
 function update() {
   const m = measure(st()), c = card();
-  const has = c.has[side];
+  const has = c.has[side], src = c.url && safeUrl(c.url);
   document.getElementById('result').innerHTML = `
     <div class="meta"><b>${esc(c.name)}</b><span>${side === 'front' ? 'Front' : 'Back'}</span></div>
+    ${src ? `<div class="meta"><a href="${esc(src.href)}" target="_blank" rel="noopener noreferrer">${esc(src.hostname.replace(/^www\./, ''))} ↗</a></div>` : ''}
     <div class="figure">${has ? m.worst.toFixed(1) + '<small> / ' + (100 - m.worst).toFixed(1) + '</small>' : '<small>no photo</small>'}</div>
     <div class="axis"><span>Left / Right</span><span>${has ? fmt(m.lr) : '–'}</span></div>
     <div class="axis"><span>Top / Bottom</span><span>${has ? fmt(m.tb) : '–'}</span></div>
     ${m.parts && has ? `<div class="parts">L/R top ${fmt(m.parts.lr[0])} · bottom ${fmt(m.parts.lr[1])}<br>T/B left ${fmt(m.parts.tb[0])} · right ${fmt(m.parts.tb[1])}</div>` : ''}`;
-  const ms = { front: c.has.front && measure(c.front), back: c.has.back && measure(c.back) };
+  const { rows, aog } = gradeRows(c), now = new Set();
   const cell = g => g === undefined ? '<td class="na">–</td>' : g == null ? '<td class="glow">&lt;7</td>' : `<td class="${g === 10 ? 'g10' : ''}">${g}</td>`;
   let html = '<tr><th>Grader</th><th>Front</th><th>Back</th><th>Total</th></tr>';
-  for (const co of Object.keys(GRADES.front)) {
-    const f = ms.front ? grade(ms.front.worst, GRADES.front[co]) : undefined;
-    const b = ms.back ? grade(ms.back.worst, GRADES.back[co]) : undefined;
-    const tot = f !== undefined && b !== undefined ? (f == null || b == null ? null : Math.min(f, b)) : undefined;
-    html += `<tr><td>${co}</td>${cell(f)}${cell(b)}${cell(tot)}</tr>`;
+  for (const r of rows) {
+    const pr = opt.pristine && r.pristine;
+    if (pr) now.add(r.co);
+    html += `<tr${pr ? ` class="pristine${wasPristine.has(r.co) ? '' : ' fresh'}"` : ''}><td>${r.co}${pr ? '<span class="badge">Pristine</span>' : ''}</td>${cell(r.f)}${cell(r.b)}${cell(r.tot)}</tr>`;
   }
-  const af = ms.front ? aogPts(ms.front) : undefined, ab = ms.back ? aogPts(ms.back) : undefined;
-  const at = af !== undefined && ab !== undefined ? Math.round((af * 1.8 + ab * 1.26) / 3.06) : undefined;
+  wasPristine = now; // the tint animates only when a row becomes Pristine, not on every redraw
   const ac = v => v === undefined ? '<td class="na">–</td>' : v <= 50 ? '<td class="glow">OC</td>' : `<td class="${v >= 95 ? 'g10' : ''}">${v} P</td>`;
-  html += `<tr><td>AOG</td>${ac(af)}${ac(ab)}${ac(at)}</tr>`;
+  html += `<tr><td>AOG</td>${aog.map(ac).join('')}</tr>`;
   document.getElementById('grades').innerHTML = html;
 }
 
@@ -699,7 +901,7 @@ function switchSide(s) {
 
 async function selectCard(id) {
   endWarp(); endCrop();
-  DB.cur = id; sel = null; nameEl.value = card().name; save();
+  DB.cur = id; sel = null; nameEl.value = card().name; srcEl.value = card().url || ''; syncSrc(); save();
   await loadImages();
   switchSide(side);
 }
@@ -739,7 +941,7 @@ function applyLupe() {
 }
 const toggleLupe = () => { lupeMode = { off: 'corner', corner: 'cursor', cursor: 'off' }[lupeMode]; applyLupe(); };
 document.addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey || e.target.tagName === 'INPUT') return;
+  if (e.metaKey || e.ctrlKey || e.target.tagName === 'INPUT' || document.querySelector('dialog[open]')) return;
   const k = e.code; // physical key, so Shift/Alt don't change it
   if (k === 'KeyL') toggleLupe();
   else if (k === 'KeyQ') setAngle(st().angle - rotStep(e));
@@ -980,6 +1182,139 @@ document.querySelectorAll('[data-cam]').forEach(b => b.onclick = openCamera);
 document.getElementById('camShot').onclick = capture;
 document.getElementById('camCancel').onclick = () => camDlg.close();
 camDlg.addEventListener('close', stopCamera); // also covers Escape
+
+// ---- Paste button (mobile has no ⌘V on a page) ---------------------------------------
+async function pasteImage() {
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      const t = item.types.find(t => t.startsWith('image/'));
+      if (t) return setImage(await item.getType(t));
+    }
+    msg.textContent = 'No image in the clipboard. Copy a photo first.';
+  } catch { msg.textContent = 'Clipboard access was blocked. Allow it, or use ⌘/Ctrl + V.'; }
+}
+document.querySelectorAll('[data-paste]').forEach(b => { b.hidden = !navigator.clipboard?.read; b.onclick = pasteImage; });
+
+// ---- Source link -------------------------------------------------------------------
+const srcEl = document.getElementById('srcUrl'), srcOpen = document.getElementById('srcOpen');
+function syncSrc() { const u = card().url && safeUrl(card().url); srcOpen.hidden = !u; if (u) srcOpen.href = u.href; }
+srcEl.oninput = () => { card().url = srcEl.value.trim(); syncSrc(); save(); update(); };
+
+// ---- Settings ----------------------------------------------------------------------
+const setDlg = document.getElementById('settings'), backupMsg = document.getElementById('backupMsg');
+document.getElementById('openSettings').onclick = () => { backupMsg.textContent = ''; setDlg.showModal(); };
+setDlg.addEventListener('click', e => { // click on the backdrop closes
+  const r = setDlg.getBoundingClientRect();
+  if (e.target === setDlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) setDlg.close();
+});
+for (const [id, key] of [['optSnap', 'snap'], ['optPristine', 'pristine']]) {
+  const el = document.getElementById(id);
+  el.checked = opt[key];
+  el.onchange = () => { opt[key] = el.checked; saveOpt(); update(); };
+}
+
+const download = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
+const blobToData = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+const IMG_KEY = /^[a-z0-9]+:(front|back)(:orig)?$/;
+
+document.getElementById('backupOut').onclick = async () => {
+  backupMsg.textContent = 'Packing photos…';
+  const images = {};
+  for (const c of DB.list) for (const k of ['front', 'back'].flatMap(s => [c.id + ':' + s, c.id + ':' + s + ':orig'])) {
+    const b = await imgGet(k).catch(() => null);
+    if (b) images[k] = await blobToData(b);
+  }
+  const data = { app: 'tcg-centering', v: 1, saved: new Date().toISOString(), cards: DB.list, images, borders: learnedBorders() };
+  download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `tcg-centering-backup-${data.saved.slice(0, 10)}.json`);
+  backupMsg.textContent = `Saved ${DB.list.length} card${DB.list.length === 1 ? '' : 's'}.`;
+};
+document.getElementById('backupIn').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  let d; try { d = JSON.parse(await file.text()); } catch {}
+  if (d?.app !== 'tcg-centering' || !Array.isArray(d.cards)) { backupMsg.textContent = 'This file is not a backup from this tool.'; return; }
+  backupMsg.textContent = 'Restoring…';
+  for (const [k, url] of Object.entries(d.images || {}))
+    if (IMG_KEY.test(k) && typeof url === 'string' && url.startsWith('data:image/')) await imgPut(k, await (await fetch(url)).blob()).catch(() => {});
+  const cards = d.cards.filter(c => c && typeof c.id === 'string' && c.front && c.back);
+  cards.forEach(c => {
+    c.name = String(c.name || 'Card'); c.has ||= { front: false, back: false };
+    ['front', 'back'].forEach(s => { c[s].pts ||= defPts(); c[s].mode ||= 'lines'; });
+    const i = DB.list.findIndex(x => x.id === c.id);
+    i >= 0 ? (DB.list[i] = c) : DB.list.push(c);
+  });
+  DB.list = DB.list.filter(c => c.has.front || c.has.back || c.url || cards.includes(c)); // drop untouched empty cards
+  if (!DB.list.length) DB.list.push(newCard(1));
+  if (d.borders && typeof d.borders === 'object') try { localStorage.setItem('cc-border', JSON.stringify({ ...d.borders, ...learnedBorders() })); } catch {}
+  backupMsg.textContent = `Restored ${cards.length} card${cards.length === 1 ? '' : 's'}.`;
+  await selectCard(cards[0]?.id || DB.list[0].id);
+};
+
+// ---- Result image ------------------------------------------------------------------
+function resultImage() {
+  const c = card(), sides = ['front', 'back'].filter(s => c.has[s] && imgs[s]);
+  if (!sides.length) return null;
+  const Z = 2, PW = 520, G = 28, P = 36, HEAD = 78, INFO = 92, GR = 120, FOOT = 46;
+  const PH = Math.max(...sides.map(s => { const [bw, bh] = bbox(imgs[s]); return PW * bh / bw; }));
+  const CW = P * 2 + sides.length * PW + (sides.length - 1) * G, CH = HEAD + PH + INFO + GR + FOOT + P;
+  const out = document.createElement('canvas'); out.width = CW * Z; out.height = CH * Z;
+  const x = out.getContext('2d'); x.scale(Z, Z);
+  const C = { bg: '#f4f1ec', fg: '#2a2521', mut: '#6f665e', line: '#d9d2c8', ok: '#2f7a4b', bad: '#b4472f' };
+  const mono = '"SF Mono", SFMono-Regular, Menlo, Consolas, monospace', sans = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  x.fillStyle = C.bg; x.fillRect(0, 0, CW, CH);
+  x.fillStyle = C.fg; x.font = `650 26px ${sans}`; x.textBaseline = 'alphabetic';
+  x.fillText(c.name, P, 52, CW - 2 * P);
+  // Photos with lines: scene() draws into whatever ctx/W/H/side say, so point them at the export briefly.
+  const keep = { ctx, W, H, side, sel, loupe };
+  sides.forEach((s, n) => {
+    const [bw, bh] = bbox(imgs[s]), w = PW, h = PW * bh / bw, ox = P + n * (PW + G), oy = HEAD + (PH - h) / 2;
+    ctx = x; W = w; H = h; side = s; sel = null;
+    x.save(); x.translate(ox, oy); x.beginPath(); x.rect(0, 0, w, h); x.clip(); scene(1.4); x.restore();
+    const m = measure(c[s]), ty = HEAD + PH + 30;
+    x.fillStyle = C.mut; x.font = `500 12px ${mono}`; x.fillText(s.toUpperCase(), P + n * (PW + G), ty);
+    x.fillStyle = C.fg; x.font = `600 30px ${mono}`; x.fillText(fmtW(m.worst).replace('/', ' / '), P + n * (PW + G), ty + 34);
+    x.fillStyle = C.mut; x.font = `13px ${mono}`; x.fillText(`L/R ${fmt(m.lr)}   T/B ${fmt(m.tb)}`, P + n * (PW + G), ty + 58);
+  });
+  ({ ctx, W, H, side, sel, loupe } = keep);
+  // Grades: one column per grader, total when both sides are measured, else the side there is.
+  const { rows, aog } = gradeRows(c), gy = HEAD + PH + INFO + 10, cols = rows.length + 1, cw = (CW - 2 * P) / cols;
+  x.strokeStyle = C.line; x.lineWidth = 1; x.beginPath(); x.moveTo(P, gy); x.lineTo(CW - P, gy); x.stroke();
+  const pick = r => r.tot !== undefined ? r.tot : r.f !== undefined ? r.f : r.b;
+  [...rows.map(r => ({ co: r.co, v: pick(r), pr: opt.pristine && r.pristine })), { co: 'AOG', v: aog[2] ?? aog[0] ?? aog[1], aog: true }].forEach((r, i) => {
+    const cx = P + i * cw;
+    x.fillStyle = C.mut; x.font = `500 12px ${mono}`; x.fillText(r.co, cx, gy + 30);
+    const txt = r.aog ? (r.v <= 50 ? 'OC' : r.v + ' P') : r.v == null ? '<7' : String(r.v);
+    x.fillStyle = r.v == null || (r.aog && r.v <= 50) ? C.bad : r.pr || r.v === 10 || (r.aog && r.v >= 95) ? C.ok : C.fg;
+    x.font = `600 26px ${mono}`; x.fillText(txt, cx, gy + 64);
+    if (r.pr) { x.font = `600 11px ${mono}`; x.fillText('PRISTINE', cx, gy + 84); }
+  });
+  x.fillStyle = C.mut; x.font = `12px ${sans}`;
+  x.fillText(`Best possible centering grade${sides.length === 2 ? ' (front and back)' : ', ' + sides[0] + ' only'}. Guidance, not a guarantee.`, P, gy + 108);
+  x.beginPath(); x.moveTo(P, CH - FOOT - 8); x.lineTo(CW - P, CH - FOOT - 8); x.stroke();
+  x.fillStyle = C.mut; x.font = `13px ${sans}`; x.fillText('Measured with TCG Centering Checker', P, CH - FOOT + 22);
+  x.fillStyle = C.fg; x.font = `500 13px ${mono}`; x.textAlign = 'right'; x.fillText(TOOL_URL, CW - P, CH - FOOT + 22);
+  return out;
+}
+document.getElementById('share').onclick = async () => {
+  endWarp(); endCrop(); layout(); draw();
+  const out = resultImage();
+  if (!out) { msg.textContent = 'Load a photo first.'; return; }
+  const blob = await new Promise(r => out.toBlob(r, 'image/png'));
+  const name = (card().name.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'card') + ' centering.png';
+  const file = new File([blob], name, { type: 'image/png' });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: card().name, text: 'https://' + TOOL_URL + '/' }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  download(blob, name);
+  msg.textContent = 'Result image saved.';
+};
+
+// ---- Offline app -------------------------------------------------------------------
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+let installEvt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; document.getElementById('installSec').hidden = false; });
+document.getElementById('install').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; document.getElementById('installSec').hidden = true; };
 
 document.addEventListener('paste', e => {
   const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
