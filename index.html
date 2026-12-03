@@ -250,6 +250,15 @@
   .switch { appearance: none; flex: none; position: relative; width: 38px; height: 22px; margin: 2px 0 0; border-radius: 11px; background: var(--line-strong); cursor: pointer; transition: background-color .2s var(--ease); }
   .switch::before { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px oklch(0.2 0.02 60 / .3); transition: translate .22s var(--ease); }
   .switch:checked { background: var(--accent); }
+  .switch.sm { width: 30px; height: 18px; margin: 0; }
+  .switch.sm::before { width: 12px; height: 12px; }
+  .switch.sm:checked::before { translate: 12px 0; }
+  .chip { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 6px 0 4px; font-size: 13px; color: var(--mut); cursor: pointer; }
+  .chip:has(:checked) { color: var(--fg); }
+  .linkbtn { appearance: none; background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+  dialog.sheet.wide { width: min(880px, calc(100vw - 32px)); }
+  #shareImg { display: block; width: 100%; max-height: calc(100dvh - 200px); object-fit: contain; margin-top: 8px; border-radius: 6px; background: var(--sunken); }
+  .sheet .row.end { justify-content: flex-end; }
   .switch:checked::before { translate: 16px 0; }
   @media (max-width: 640px) {
     dialog.sheet { width: 100vw; max-width: none; margin: auto 0 0; border-radius: 14px 14px 0 0; border-width: 1px 0 0; padding-bottom: max(20px, env(safe-area-inset-bottom)); translate: 0 40px; }
@@ -296,6 +305,9 @@
           <button data-mode="lines" title="4 lines across the whole card per axis">Lines</button>
           <button data-mode="points" title="2 segments with 4 points per axis">Points</button>
         </div>
+        <label class="chip" title="Lines, points and corners jump to the nearest edge when you let go">
+          <input type="checkbox" class="switch sm" data-opt="snap"> Snap
+        </label>
         <button class="btn ghost" id="reset" title="Reset lines and points">Reset</button>
       </div>
       <div class="group">
@@ -321,6 +333,7 @@
       <p><strong>Crop:</strong> drag a rectangle around the card, or move its corners.</p>
       <button class="btn primary" id="cropApply">Apply</button>
       <button class="btn" id="cropCancel">Cancel</button>
+      <button class="btn ghost" data-undocrop id="cropUndo" hidden>Undo crop</button>
     </div>
     <div class="notice" id="warpbar" hidden>
       <p><strong>Set corners:</strong> drag the 4 yellow points onto the card corners; for rounded corners, use where the edges would meet.</p>
@@ -403,12 +416,12 @@
   <section>
     <h3>Measuring</h3>
     <label class="opt">
-      <span><b>Snap to edges</b><small>Lines and points jump to the nearest edge when you let go. Holding <kbd>Alt</kbd> while dragging skips it.</small></span>
-      <input type="checkbox" class="switch" id="optSnap">
+      <span><b>Snap to edges</b><small>Lines, points and straighten corners jump to the nearest edge when you let go. Holding <kbd>Alt</kbd> while dragging skips it.</small></span>
+      <input type="checkbox" class="switch" data-opt="snap">
     </label>
     <label class="opt">
       <span><b>Show Pristine</b><small>Highlights a grader’s row when the card reaches its Pristine tier above Gem Mint.</small></span>
-      <input type="checkbox" class="switch" id="optPristine">
+      <input type="checkbox" class="switch" data-opt="pristine">
     </label>
   </section>
   <section>
@@ -424,6 +437,17 @@
     <h3>App</h3>
     <div class="row"><button class="btn" id="install">Install as app</button></div>
   </section>
+</dialog>
+<dialog id="shareDlg" class="sheet wide" aria-labelledby="shareTitle">
+  <form method="dialog" class="sheet-head">
+    <h2 id="shareTitle">Result image</h2>
+    <button class="btn icon ghost" aria-label="Close">✕</button>
+  </form>
+  <img id="shareImg" alt="Result image with photos, lines and grades">
+  <div class="row end">
+    <button class="btn" id="shareSend" hidden>Share</button>
+    <button class="btn primary" id="shareSave">Download PNG</button>
+  </div>
 </dialog>
 <dialog id="cam" aria-label="Camera">
   <video id="camVideo" playsinline muted autoplay></video>
@@ -513,7 +537,7 @@ async function loadImages() {
 async function setImage(file) {
   if (card().has[side]) { // ponytail: never overwrite a stored photo; a new card is one click to delete
     const c = newCard(DB.list.length + 1);
-    DB.list.unshift(c); DB.cur = c.id; await loadImages();
+    DB.list.unshift(c); DB.cur = c.id; nameEl.value = c.name; srcEl.value = ''; syncSrc(); await loadImages();
   }
   const src = await blobImg(file);
   URL.revokeObjectURL(src.src);
@@ -528,6 +552,7 @@ async function setImage(file) {
   if (imgs[side]) URL.revokeObjectURL(imgs[side].src);
   imgs[side] = await blobImg(blob);
   card()[side] = DEF();
+  imgDel(DB.cur + ':' + side + ':precrop').catch(() => {}); imgDel(DB.cur + ':' + side + ':orig').catch(() => {});
   save(); switchSide(side);
 }
 
@@ -626,11 +651,11 @@ function drawCorners(lw) {
 function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   scene(1);
-  if (!loupe || !imgs[side]) return;
+  if (!loupe || !imgs[side] || cropEdit) return; // crop needs the whole view, a lens only gets in the way
   // Magnifier: re-render the scene zoomed around the focus point (uses full image resolution).
   // free lens sits on the cursor; line-drag lens sits in a corner so it doesn't hide the line
   const R = loupe.free ? Math.min(130, W / 3) : Math.min(90, W / 4), Z = lupeZ;
-  const cx = loupe.free ? loupe.x : loupe.x < W / 2 ? W - R - 8 : R + 8, cy = loupe.free ? loupe.y : R + 8;
+  const cx = loupe.free ? loupe.x : loupe.x < W / 2 ? W - R - 8 : R + 8, cy = loupe.free ? loupe.y : loupe.y < H / 2 ? H - R - 8 : R + 8;
   ctx.save();
   ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
   ctx.setTransform(dpr * Z, 0, 0, dpr * Z, dpr * (cx - loupe.x * Z), dpr * (cy - loupe.y * Z));
@@ -699,12 +724,12 @@ const endDrag = () => {
 // Luminance of the rotated photo at roughly image resolution, cached per image, angle and canvas size.
 let snapCache = null;
 function snapSource() {
-  const img = imgs[side], s = st(), key = [img.src, s.angle, W, H].join();
+  const img = imgs[side], ang = warpEdit || cropEdit ? 0 : st().angle, key = [img.src, ang, W, H].join(); // same rotation as scene()
   if (snapCache?.key === key) return snapCache;
   const sc = Math.max(1, Math.min(bbox(img)[0] / W, Math.sqrt(6e6 / (W * H)))); // cap ~6 MP
   const c = document.createElement('canvas'); c.width = Math.round(W * sc); c.height = Math.round(H * sc);
   const x = c.getContext('2d', { willReadFrequently: true }), k = W / bbox(img)[0];
-  x.scale(sc, sc); x.translate(W / 2, H / 2); x.rotate(s.angle * Math.PI / 180);
+  x.scale(sc, sc); x.translate(W / 2, H / 2); x.rotate(ang * Math.PI / 180);
   x.drawImage(img, -img.width * k / 2, -img.height * k / 2, img.width * k, img.height * k);
   const d = x.getImageData(0, 0, c.width, c.height).data, L = new Float32Array(c.width * c.height);
   for (let i = 0; i < L.length; i++) L[i] = .299 * d[i * 4] + .587 * d[i * 4 + 1] + .114 * d[i * 4 + 2];
@@ -735,7 +760,8 @@ function edgeOffset(cx, cy, ux, uy, band, R) {
 // so an inner line can't jump onto the card edge next to it. Returns true when it animates.
 function snapSel(R0) {
   const s = st();
-  if (!imgs[side] || !sel || cropEdit || warpEdit) return false;
+  if (!imgs[side] || !sel || cropEdit) return false;
+  if (warpEdit) return sel.c !== undefined && snapCorner(sel.c);
   const near = (p, others) => Math.min(R0, -3 + Math.min(...others.map(q => Math.hypot(q[0] - p[0], q[1] - p[1]))));
   let off = 0, set;
   if (sel.axis) {
@@ -751,11 +777,37 @@ function snapSel(R0) {
     set = d => row[i] = [clamp((p[0] + ux / l * d) / W), clamp((p[1] + uy / l * d) / H)];
   }
   if (!off) return false;
-  const done = () => { learnBorder(); save(); draw(); update(); };
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { set(off); done(); return true; }
+  glide(t => set(off * t), () => { learnBorder(); save(); draw(); update(); });
+  return true;
+}
+// Short ease-out-quart move; set(t) gets 0..1.
+function glide(set, done) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { set(1); done(); return; }
   const t0 = performance.now();
-  const step = now => { const t = Math.min(1, (now - t0) / 140); set(off * (1 - (1 - t) ** 4)); draw(); update(); t < 1 ? requestAnimationFrame(step) : done(); };
+  const step = now => { const t = Math.min(1, (now - t0) / 140); set(1 - (1 - t) ** 4); draw(); update(); t < 1 ? requestAnimationFrame(step) : done(); };
   requestAnimationFrame(step);
+}
+// Straighten: a card corner is where its two edges meet, also for rounded corners. Find each edge on two
+// stretches away from the corner (past the rounding), fit a line through both hits, and intersect the lines.
+function snapCorner(c) {
+  const P = warpEdit.corners.map(toCanvas), p = P[c];
+  const edgeLine = q => {
+    const dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+    const hits = [[.07, .16], [.16, .25]].map(([a, b]) => {
+      const m = len * (a + b) / 2, cx = p[0] + ux * m, cy = p[1] + uy * m;
+      const off = edgeOffset(cx, cy, -uy, ux, len * (b - a) / 2, 12);
+      return off ? [cx - uy * off, cy + ux * off] : null;
+    });
+    return hits[0] && hits[1] ? hits : null;
+  };
+  const a = edgeLine(P[(c + 1) % 4]), b = edgeLine(P[(c + 3) % 4]);
+  if (!a || !b) return false;
+  const [[x1, y1], [x2, y2]] = a, [[x3, y3], [x4, y4]] = b, den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+  if (Math.abs(den) < 1e-6) return false;
+  const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den, q = [x1 + t * (x2 - x1), y1 + t * (y2 - y1)];
+  if (Math.hypot(q[0] - p[0], q[1] - p[1]) > 24) return false; // too far: probably a different edge
+  const from = [...warpEdit.corners[c]], to = toImage(q), corner = warpEdit.corners[c];
+  glide(t => { corner[0] = from[0] + (to[0] - from[0]) * t; corner[1] = from[1] + (to[1] - from[1]) * t; }, () => draw());
   return true;
 }
 cv.addEventListener('pointerup', endDrag);
@@ -954,7 +1006,7 @@ document.getElementById('new').onclick = () => { const c = newCard(DB.list.lengt
 document.getElementById('del').onclick = async () => {
   const c = card();
   if (!confirm(`Delete “${c.name}” and both photos?`)) return;
-  await Promise.all(['front', 'back'].flatMap(s => [c.id + ':' + s, c.id + ':' + s + ':orig']).map(k => imgDel(k).catch(() => {})));
+  await Promise.all(['front', 'back'].flatMap(s => [c.id + ':' + s, c.id + ':' + s + ':orig', c.id + ':' + s + ':precrop']).map(k => imgDel(k).catch(() => {})));
   DB.list = DB.list.filter(x => x !== c);
   if (!DB.list.length) DB.list.push(newCard(1));
   selectCard(DB.list[0].id);
@@ -970,6 +1022,7 @@ function startCrop() {
   const s = st(), [x0, y0] = toImage([s.v[0] * W, s.h[0] * H]), [x1, y1] = toImage([s.v[3] * W, s.h[3] * H]);
   const px = (x1 - x0) * .08, py = (y1 - y0) * .06; // start a little outside the outer lines
   cropEdit = { rect: [Math.max(0, x0 - px), Math.max(0, y0 - py), Math.min(img.width, x1 + px), Math.min(img.height, y1 + py)] };
+  document.getElementById('cropUndo').hidden = !s.precrop;
   cropBar.hidden = false; draw();
 }
 async function applyCrop() {
@@ -982,12 +1035,31 @@ async function applyCrop() {
   c.getContext('2d').drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
   const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.92));
   msg.textContent = '';
-  try { await imgPut(imgKey(), blob); } catch { msg.textContent = 'Cropped photo could not be saved.'; }
+  // The first crop keeps the photo and measurement from before, so "Undo crop" can go all the way back.
+  let precrop = s.precrop;
+  try {
+    if (!precrop) { const b = await imgGet(imgKey()); if (b) { await imgPut(imgKey() + ':precrop', b); precrop = JSON.parse(JSON.stringify(s)); } }
+    await imgPut(imgKey(), blob);
+  } catch { msg.textContent = 'Cropped photo could not be saved.'; }
   endCrop();
   URL.revokeObjectURL(img.src); imgs[side] = await blobImg(blob);
-  card()[side] = { ...DEF(), mode: s.mode, warp: s.warp }; // ponytail: no undo for crop; load the photo again to start over
+  card()[side] = { ...DEF(), mode: s.mode, warp: s.warp, precrop };
+  save(); switchSide(side);
+  if (precrop) { msg.innerHTML = 'Cropped. <button class="linkbtn" data-undocrop>Undo crop</button>'; }
+}
+async function undoCrop() {
+  const s = st(), key = imgKey(), b = s.precrop && await imgGet(key + ':precrop').catch(() => null);
+  if (!b) return;
+  endCrop(); endWarp();
+  await imgPut(key, b); await imgDel(key + ':precrop');
+  if (!s.precrop.warp) await imgDel(key + ':orig').catch(() => {}); // a straighten done after the crop is undone too
+  if (imgs[side]) URL.revokeObjectURL(imgs[side].src);
+  imgs[side] = await blobImg(b);
+  card()[side] = s.precrop;
+  msg.textContent = 'Crop undone.';
   save(); switchSide(side);
 }
+document.addEventListener('click', e => { if (e.target.closest('[data-undocrop]')) undoCrop(); });
 document.getElementById('crop').onclick = startCrop;
 document.getElementById('cropApply').onclick = applyCrop;
 document.getElementById('cropCancel').onclick = () => { endCrop(); layout(); draw(); };
@@ -1203,24 +1275,25 @@ srcEl.oninput = () => { card().url = srcEl.value.trim(); syncSrc(); save(); upda
 // ---- Settings ----------------------------------------------------------------------
 const setDlg = document.getElementById('settings'), backupMsg = document.getElementById('backupMsg');
 document.getElementById('openSettings').onclick = () => { backupMsg.textContent = ''; setDlg.showModal(); };
-setDlg.addEventListener('click', e => { // click on the backdrop closes
-  const r = setDlg.getBoundingClientRect();
-  if (e.target === setDlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) setDlg.close();
+document.querySelectorAll('dialog.sheet').forEach(d => d.addEventListener('click', e => { // click on the backdrop closes
+  const r = d.getBoundingClientRect();
+  if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) d.close();
+}));
+// Each option can have several switches (Snap sits in the toolbar and in Settings); keep them in sync.
+const optEls = document.querySelectorAll('[data-opt]');
+optEls.forEach(el => {
+  el.checked = opt[el.dataset.opt];
+  el.onchange = () => { opt[el.dataset.opt] = el.checked; optEls.forEach(o => o.checked = opt[o.dataset.opt]); saveOpt(); update(); };
 });
-for (const [id, key] of [['optSnap', 'snap'], ['optPristine', 'pristine']]) {
-  const el = document.getElementById(id);
-  el.checked = opt[key];
-  el.onchange = () => { opt[key] = el.checked; saveOpt(); update(); };
-}
 
 const download = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
 const blobToData = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
-const IMG_KEY = /^[a-z0-9]+:(front|back)(:orig)?$/;
+const IMG_KEY = /^[a-z0-9]+:(front|back)(:orig|:precrop)?$/;
 
 document.getElementById('backupOut').onclick = async () => {
   backupMsg.textContent = 'Packing photos…';
   const images = {};
-  for (const c of DB.list) for (const k of ['front', 'back'].flatMap(s => [c.id + ':' + s, c.id + ':' + s + ':orig'])) {
+  for (const c of DB.list) for (const k of ['front', 'back'].flatMap(s => [c.id + ':' + s, c.id + ':' + s + ':orig', c.id + ':' + s + ':precrop'])) {
     const b = await imgGet(k).catch(() => null);
     if (b) images[k] = await blobToData(b);
   }
@@ -1254,7 +1327,7 @@ document.getElementById('backupIn').onchange = async e => {
 function resultImage() {
   const c = card(), sides = ['front', 'back'].filter(s => c.has[s] && imgs[s]);
   if (!sides.length) return null;
-  const Z = 2, PW = 520, G = 28, P = 36, HEAD = 78, INFO = 92, GR = 120, FOOT = 46;
+  const Z = 2, PW = 520, G = 28, P = 36, HEAD = 78, INFO = 92, GR = 120, FOOT = 62;
   const PH = Math.max(...sides.map(s => { const [bw, bh] = bbox(imgs[s]); return PW * bh / bw; }));
   const CW = P * 2 + sides.length * PW + (sides.length - 1) * G, CH = HEAD + PH + INFO + GR + FOOT + P;
   const out = document.createElement('canvas'); out.width = CW * Z; out.height = CH * Z;
@@ -1291,23 +1364,29 @@ function resultImage() {
   x.fillStyle = C.mut; x.font = `12px ${sans}`;
   x.fillText(`Best possible centering grade${sides.length === 2 ? ' (front and back)' : ', ' + sides[0] + ' only'}. Guidance, not a guarantee.`, P, gy + 108);
   x.beginPath(); x.moveTo(P, CH - FOOT - 8); x.lineTo(CW - P, CH - FOOT - 8); x.stroke();
-  x.fillStyle = C.mut; x.font = `13px ${sans}`; x.fillText('Measured with TCG Centering Checker', P, CH - FOOT + 22);
-  x.fillStyle = C.fg; x.font = `500 13px ${mono}`; x.textAlign = 'right'; x.fillText(TOOL_URL, CW - P, CH - FOOT + 22);
+  x.fillStyle = C.mut; x.font = `13px ${sans}`; x.fillText('Measured with TCG Centering Checker', P, CH - FOOT + 18);
+  x.fillStyle = C.fg; x.font = `500 13px ${mono}`; x.fillText(TOOL_URL, P, CH - FOOT + 38);
   return out;
 }
+// Preview first, then share (phones) or download.
+const shareDlg = document.getElementById('shareDlg'), shareImg = document.getElementById('shareImg'), shareSend = document.getElementById('shareSend');
+let shareFile = null;
 document.getElementById('share').onclick = async () => {
   endWarp(); endCrop(); layout(); draw();
   const out = resultImage();
   if (!out) { msg.textContent = 'Load a photo first.'; return; }
   const blob = await new Promise(r => out.toBlob(r, 'image/png'));
   const name = (card().name.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'card') + ' centering.png';
-  const file = new File([blob], name, { type: 'image/png' });
-  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: card().name, text: 'https://' + TOOL_URL + '/' }); return; }
-    catch (e) { if (e.name === 'AbortError') return; }
-  }
-  download(blob, name);
-  msg.textContent = 'Result image saved.';
+  shareFile = new File([blob], name, { type: 'image/png' });
+  if (shareImg.src) URL.revokeObjectURL(shareImg.src);
+  shareImg.src = URL.createObjectURL(blob);
+  shareSend.hidden = !navigator.canShare?.({ files: [shareFile] });
+  shareDlg.showModal();
+};
+document.getElementById('shareSave').onclick = () => { download(shareFile, shareFile.name); shareDlg.close(); msg.textContent = 'Result image saved.'; };
+shareSend.onclick = async () => {
+  try { await navigator.share({ files: [shareFile], title: card().name, text: 'https://' + TOOL_URL + '/' }); shareDlg.close(); }
+  catch (e) { if (e.name !== 'AbortError') msg.textContent = 'Sharing failed; use Download instead.'; }
 };
 
 // ---- Offline app -------------------------------------------------------------------

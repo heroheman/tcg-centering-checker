@@ -9,14 +9,14 @@ Measure the centering of trading cards (Pokémon, One Piece, MTG, Lorcana, Yu-Gi
 - Load a photo via file picker, drag & drop, clipboard paste or the Paste button (for phones).
 - Take a photo in the browser with a card frame overlay; the shot is cropped around the frame.
 - Measure with lines, or with two 4-point segments per axis (averaged, tolerant to slight tilt).
-- Lines and points snap to the nearest edge on release (can be switched off).
+- Lines, points and straighten corners snap to the nearest edge on release; rounded corners snap to where the edges meet. Toggle next to the measuring mode.
 - Fine rotation down to 0.001°.
-- Crop the photo down to the card before measuring.
+- Crop the photo down to the card before measuring, with undo.
 - Perspective correction from the four card corners (63 × 88 mm or 59 × 86 mm); the original photo is kept. Inner lines then start at the border width you measured last.
 - Loupe in the corner or at the cursor, zoom 1.5× to 12×.
 - Multiple cards with front and back and a source link (Cardmarket, eBay …), stored in the browser (nothing is uploaded).
 - Backup file to move cards and photos to another device.
-- Result image with both sides, ratios and grades, to share or save.
+- Result image with both sides, ratios and grades: preview, then share or download.
 - Installable as an app, works offline.
 - Grades for PSA, CGC, BGS, SGC, TAG and EDGE, plus AOG centering points; optional Pristine highlighting.
 - Static files only: no build, no server, no dependencies.
