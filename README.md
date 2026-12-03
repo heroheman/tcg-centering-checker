@@ -6,6 +6,8 @@ Measure the centering of trading cards (Pokémon, One Piece, MTG, Lorcana, Yu-Gi
 
 ## Features
 
+- Three steps, each with only its own tools: Photo, Align (crop, straighten, rotate), Measure. Each side remembers its step.
+- New card button in the header; new cards are named after their creation date and time.
 - Load a photo via file picker, drag & drop, clipboard paste or the Paste button (for phones).
 - Take a photo in the browser with a card frame overlay; the shot is cropped around the frame.
 - Measure with lines, or with two 4-point segments per axis (averaged, tolerant to slight tilt).

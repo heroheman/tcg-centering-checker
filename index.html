@@ -71,7 +71,7 @@
   .brand span { font: 12px/1 var(--mono); color: var(--mut); letter-spacing: .04em; }
 
   main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 28px; padding-top: 22px; }
-  @media (max-width: 980px) { main { grid-template-columns: 1fr; gap: 24px; } }
+  @media (max-width: 980px) { main { grid-template-columns: minmax(0, 1fr); gap: 24px; } }
 
   /* Controls */
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin-bottom: 12px; }
@@ -114,7 +114,6 @@
     .rot #rotL { margin-left: 78px; } /* second row lines up under the slider */
     .load { display: grid; grid-template-columns: repeat(6, 1fr); } /* 3 + 2 even buttons instead of a lone wrap */
     .load > .btn { grid-column: span 2; }
-    .load > #crop, .load > #warp { grid-column: span 3; }
     .load:has(> [data-paste][hidden]) > .btn { grid-column: span 3; } /* no clipboard API: 2 + 2 */
   }
   @media (pointer: coarse) {
@@ -210,6 +209,49 @@
   .shutter { width: 70px; height: 70px; border-radius: 50%; border: 4px solid oklch(0.97 0.005 75); background: oklch(0.97 0.005 75); box-shadow: inset 0 0 0 4px #0d0b0a; cursor: pointer; transition: transform .12s var(--ease); }
   .shutter:active { transform: scale(.94); }
 
+
+  /* Steps */
+  .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+  .steps button { display: flex; align-items: center; gap: 10px; font: inherit; text-align: left; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--mut); cursor: pointer; transition: background-color .2s var(--ease), border-color .2s var(--ease), color .2s var(--ease); }
+  .steps button:hover:not(:disabled) { border-color: var(--line-strong); color: var(--fg); }
+  .steps button:disabled { opacity: .45; cursor: not-allowed; }
+  .steps i { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 600 11.5px var(--mono); font-style: normal; border: 1px solid var(--line-strong); transition: background-color .2s var(--ease), border-color .2s var(--ease), color .2s var(--ease); }
+  .steps b { display: block; font-weight: 600; line-height: 1.25; }
+  .steps small { display: block; font-size: 11.5px; color: var(--mut); line-height: 1.3; }
+  .steps .done i { background: var(--ok); border-color: var(--ok); color: var(--accent-ink); }
+  .steps .done i { font-size: 0; }
+  .steps .done i::before { content: "✓"; font-size: 12px; }
+  .steps [aria-selected="true"] { border-color: color-mix(in oklch, var(--accent) 55%, transparent); background: var(--accent-soft); color: var(--fg); }
+  .steps [aria-selected="true"] i { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .toolbar:not([hidden]) { animation: paneIn .22s var(--ease); }
+  @keyframes paneIn { from { opacity: 0; translate: 0 3px; } }
+  .next { margin-left: auto; }
+  .seg .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); margin-left: 6px; vertical-align: 1px; }
+  #newTop span { white-space: nowrap; }
+
+  /* Phone result strip */
+  .strip { display: none; }
+  @media (max-width: 980px) {
+    .strip:not([hidden]) { position: sticky; bottom: max(10px, env(safe-area-inset-bottom)); z-index: 2; margin-top: 10px; width: 100%; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 14px; font: inherit; color: var(--fg); text-align: left; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 8px 20px oklch(0.2 0.02 60 / .14); cursor: pointer; }
+    .strip b { font: 600 19px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .strip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .strip span { font: 12px var(--mono); color: var(--mut); }
+  }
+  @media (max-width: 640px) {
+    .steps button { flex-direction: column; gap: 3px; text-align: center; padding: 7px 4px; }
+    .steps small { display: none; }
+    #newTop span { display: none; }
+    #newTop { width: 42px; padding: 0; }
+    .top { flex-wrap: nowrap; gap: 8px; }
+    .top-r { gap: 4px; }
+    h1 { font-size: 19px; }
+    .top .seg button { padding: 0 10px; }
+    [data-pane="measure"] .lbl { display: none; } /* the step tab already says Measure; keeps the row on one line */
+    [data-pane="measure"] .info { margin-left: 0; }
+    .group.tools > .btn { flex: 1 1 auto; }
+    .next { flex-basis: 100%; }
+  }
+
   /* Header right, result actions, source link */
   .top-r { display: flex; align-items: center; gap: 8px; }
   .actions { display: flex; gap: 8px; margin-top: 8px; }
@@ -275,9 +317,13 @@
   <div class="brand"><h1>Centering</h1><span>Measuring workshop for trading cards</span></div>
   <div class="top-r">
     <div class="seg" role="group" aria-label="Card side">
-      <button data-side="front">Front</button>
-      <button data-side="back">Back</button>
+      <button data-side="front">Front<span class="dot" hidden></span></button>
+      <button data-side="back">Back<span class="dot" hidden></span></button>
     </div>
+    <button class="btn" id="newTop" title="Start a new card; the current one stays in the list">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      <span>New card</span>
+    </button>
     <button class="btn icon ghost" id="openSettings" aria-label="Settings" title="Settings">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
     </button>
@@ -285,15 +331,40 @@
 </header>
 <main id="drop">
   <section aria-label="Measuring area">
-    <div class="toolbar">
+    <nav class="steps" role="tablist" aria-label="Steps">
+      <button role="tab" data-step="photo"><i>1</i><span><b>Photo</b><small>Load, paste or shoot</small></span></button>
+      <button role="tab" data-step="align"><i>2</i><span><b>Align</b><small>Crop and straighten</small></span></button>
+      <button role="tab" data-step="measure"><i>3</i><span><b>Measure</b><small>Card edge and inner frame</small></span></button>
+    </nav>
+    <div class="toolbar" data-pane="photo">
       <div class="group load">
         <label class="btn primary">Load photo<input type="file" accept="image/*" id="file" hidden></label>
         <button class="btn" data-paste title="Paste a photo from the clipboard">Paste</button>
         <button class="btn" data-cam title="Take a photo with a card frame overlay">Camera</button>
         <input type="file" accept="image/*" capture="environment" id="file3" hidden>
+      </div>
+    </div>
+    <div class="toolbar" data-pane="align" hidden>
+      <div class="group tools">
         <button class="btn" id="crop" title="Cut the photo down to the card">Crop</button>
         <button class="btn" id="warp" title="Correct perspective from the 4 card corners">Straighten</button>
+        <label class="chip" title="Straighten corners jump to where the card edges meet when you let go">
+          <input type="checkbox" class="switch sm" data-opt="snap"> Snap
+        </label>
+        <button class="btn ghost" data-undocrop data-show="precrop" hidden>Undo crop</button>
+        <button class="btn ghost" data-undowarp data-show="warp" hidden>Undo straighten</button>
       </div>
+      <div class="group rot">
+        <span class="lbl">Rotate</span>
+        <input type="range" id="angle" min="-5" max="5" step="0.01" value="0" aria-label="Rotation">
+        <button class="btn icon" id="rotL" title="−0.01° (Q)" aria-label="Counterclockwise">↺</button>
+        <input type="number" id="angleNum" min="-5" max="5" step="0.01" value="0" aria-label="Rotation in degrees">
+        <button class="btn icon" id="rotR" title="+0.01° (E)" aria-label="Clockwise">↻</button>
+        <button class="btn ghost" id="rot0">0°</button>
+      </div>
+      <button class="btn primary next" data-step-go="measure">Next: Measure →</button>
+    </div>
+    <div class="toolbar" data-pane="measure" hidden>
       <div class="group">
         <span class="lbl">Measure</span>
         <button class="info" popovertarget="modeInfo" aria-label="Lines or points?">i</button>
@@ -305,11 +376,13 @@
           <button data-mode="lines" title="4 lines across the whole card per axis">Lines</button>
           <button data-mode="points" title="2 segments with 4 points per axis">Points</button>
         </div>
-        <label class="chip" title="Lines, points and corners jump to the nearest edge when you let go">
+        <label class="chip" title="Lines and points jump to the nearest edge when you let go">
           <input type="checkbox" class="switch sm" data-opt="snap"> Snap
         </label>
         <button class="btn ghost" id="reset" title="Reset lines and points">Reset</button>
       </div>
+    </div>
+    <div class="toolbar" data-pane="align measure" hidden>
       <div class="group">
         <span class="lbl">Loupe</span>
         <div class="seg" role="group" aria-label="Loupe (key L)">
@@ -319,14 +392,6 @@
         </div>
         <input type="range" id="lupeZoom" min="1.5" max="12" step="0.5" value="4" aria-label="Loupe zoom">
         <output class="zoomval" id="lupeZoomOut" for="lupeZoom">4×</output>
-      </div>
-      <div class="group rot">
-        <span class="lbl">Rotate</span>
-        <input type="range" id="angle" min="-5" max="5" step="0.01" value="0" aria-label="Rotation">
-        <button class="btn icon" id="rotL" title="−0.01° (Q)" aria-label="Counterclockwise">↺</button>
-        <input type="number" id="angleNum" min="-5" max="5" step="0.01" value="0" aria-label="Rotation in degrees">
-        <button class="btn icon" id="rotR" title="+0.01° (E)" aria-label="Clockwise">↻</button>
-        <button class="btn ghost" id="rot0">0°</button>
       </div>
     </div>
     <div class="notice" id="cropbar" hidden>
@@ -357,6 +422,7 @@
       <div class="legend"><span><i></i>Card edge</span><span><i class="in"></i>Inner frame</span></div>
       <span id="msg" role="status" aria-live="polite"></span>
     </div>
+    <button class="strip" id="strip" hidden></button>
     <details class="help">
       <summary>How to use</summary>
       <ul>
@@ -395,7 +461,6 @@
       <h2>Cards</h2>
       <div class="cardbar">
         <input type="text" id="name" aria-label="Card name">
-        <button class="btn" id="new" title="New card">New</button>
         <button class="btn ghost" id="del" title="Delete card">Delete</button>
       </div>
       <div class="cardbar src">
@@ -479,7 +544,9 @@ const defPts = () => ({
   tb: [.3, .7].map(x => [.03, .06, .94, .97].map(y => [x, y])),
 });
 const DEF = () => ({ angle: 0, mode: 'lines', v: [.03, .08, .92, .97], h: [.03, .06, .94, .97], pts: defPts() });
-const newCard = n => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: 'Card ' + n, front: DEF(), back: DEF(), has: { front: false, back: false } });
+// Default name is the creation time, e.g. "3 Dec 2026, 14:05"; n is kept for callers but unused.
+const stamp = () => new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const newCard = n => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: stamp(), front: DEF(), back: DEF(), has: { front: false, back: false } });
 
 // Images live in IndexedDB (localStorage's ~5 MB fills after a few photos); card metadata in localStorage.
 const idb = new Promise((res, rej) => {
@@ -931,6 +998,12 @@ function update() {
     if (pr) now.add(r.co);
     html += `<tr${pr ? ` class="pristine${wasPristine.has(r.co) ? '' : ' fresh'}"` : ''}><td>${r.co}${pr ? '<span class="badge">Pristine</span>' : ''}</td>${cell(r.f)}${cell(r.b)}${cell(r.tot)}</tr>`;
   }
+  // Side dots, undo buttons and the phone result strip
+  document.querySelectorAll('[data-side] .dot').forEach(d => d.hidden = !c.has[d.parentElement.dataset.side]);
+  document.querySelectorAll('[data-show]').forEach(b => b.hidden = !st()[b.dataset.show]);
+  const best = rows.find(r => r.co === 'PSA'), strip = document.getElementById('strip');
+  strip.hidden = !has;
+  if (has) strip.innerHTML = `<b>${fmtW(m.worst).replace('/', ' / ')}</b><span>PSA ${esc(String((side === 'front' ? best.f : best.b) ?? '<7'))} · grades ↓</span>`;
   wasPristine = now; // the tint animates only when a row becomes Pristine, not on every redraw
   const ac = v => v === undefined ? '<td class="na">–</td>' : v <= 50 ? '<td class="glow">OC</td>' : `<td class="${v >= 95 ? 'g10' : ''}">${v} P</td>`;
   html += `<tr><td>AOG</td>${aog.map(ac).join('')}</tr>`;
@@ -948,8 +1021,27 @@ function switchSide(s) {
   endWarp(); endCrop();
   side = s; sel = null;
   document.querySelectorAll('[data-side]').forEach(b => b.setAttribute('aria-pressed', b.dataset.side === s));
-  syncAngle(); syncMode(); layout(); draw(); update();
+  syncAngle(); syncMode(); showStep(stepOf());
 }
+
+// ---- Steps: Photo → Align → Measure, remembered per side ----------------------------------
+const STEPS = ['photo', 'align', 'measure'];
+const stepOf = () => imgs[side] ? (STEPS.includes(st().step) && st().step !== 'photo' ? st().step : 'align') : 'photo';
+function showStep(n) {
+  if (n !== 'align') { endCrop(); endWarp(); }
+  if (imgs[side]) { st().step = n; save(); }
+  const cur = STEPS.indexOf(n);
+  document.querySelectorAll('[data-step]').forEach((b, i) => {
+    b.setAttribute('aria-selected', i === cur);
+    b.classList.toggle('done', !!imgs[side] && i < cur);
+    b.disabled = i > 0 && !imgs[side]; // nothing to align or measure without a photo
+  });
+  document.querySelectorAll('[data-pane]').forEach(p => p.hidden = !p.dataset.pane.split(' ').includes(n));
+  layout(); draw(); update();
+}
+document.querySelectorAll('[data-step]').forEach(b => b.onclick = () => showStep(b.dataset.step));
+document.getElementById('strip').onclick = () => document.querySelector('aside').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+document.querySelectorAll('[data-step-go]').forEach(b => b.onclick = () => showStep(b.dataset.stepGo));
 
 async function selectCard(id) {
   endWarp(); endCrop();
@@ -1002,7 +1094,13 @@ document.addEventListener('keydown', e => {
 
 nameEl.oninput = () => { card().name = nameEl.value || 'Untitled'; save(); update(); };
 listEl.onclick = e => { const b = e.target.closest('[data-id]'); if (b) selectCard(b.dataset.id); };
-document.getElementById('new').onclick = () => { const c = newCard(DB.list.length + 1); DB.list.unshift(c); selectCard(c.id); };
+document.getElementById('newTop').onclick = async () => {
+  const prev = card(), c = newCard(DB.list.length + 1); // the current card is already saved; it just stays in the list
+  if (!prev.has.front && !prev.has.back && !prev.url) DB.list = DB.list.filter(x => x !== prev); // don't pile up empty cards
+  DB.list.unshift(c); side = 'front';
+  await selectCard(c.id);
+  msg.textContent = prev.has.front || prev.has.back ? `“${prev.name}” saved. New card started.` : 'New card started.';
+};
 document.getElementById('del').onclick = async () => {
   const c = card();
   if (!confirm(`Delete “${c.name}” and both photos?`)) return;
@@ -1180,16 +1278,17 @@ async function applyWarp() {
   card()[side] = { ...DEF(), mode: s.mode, warp: { corners, fmt } };
   // Inner lines start centered at the border width learned from earlier cards (per format and side), else a Pokémon estimate.
   const [lrMM, tbMM] = learnedBorders()[fmt + ':' + side] || BORDER_DEFAULT[side];
-  switchSide(side); fitToCard({ x: res.m, y: res.m, w: res.w, h: res.h, bx: lrMM / 2 / a, by: tbMM / 2 / b }); save(); draw(); update();
+  switchSide(side); fitToCard({ x: res.m, y: res.m, w: res.w, h: res.h, bx: lrMM / 2 / a, by: tbMM / 2 / b });
+  showStep('measure'); // lines already sit on the straightened card
 }
 
 async function undoWarp() {
   const key = imgKey(), orig = await imgGet(key + ':orig').catch(() => null);
   if (!orig || !confirm('Discard straightening and restore the original photo?')) return;
   await imgPut(key, orig); await imgDel(key + ':orig');
-  const shown = warpEdit.prev; endWarp(); URL.revokeObjectURL(shown.src);
+  const shown = warpEdit ? warpEdit.prev : imgs[side]; endWarp(); URL.revokeObjectURL(shown.src);
   imgs[side] = await blobImg(orig);
-  card()[side] = { ...DEF(), mode: st().mode };
+  card()[side] = { ...DEF(), mode: st().mode, precrop: st().precrop };
   save(); switchSide(side);
 }
 
@@ -1197,6 +1296,7 @@ document.getElementById('warp').onclick = startWarp;
 document.getElementById('warpApply').onclick = applyWarp;
 document.getElementById('warpCancel').onclick = () => { endWarp(); layout(); draw(); };
 undoBtn.onclick = undoWarp;
+document.querySelectorAll('[data-undowarp]').forEach(b => b.onclick = undoWarp);
 
 // Place the info popover under its button (no CSS anchor positioning needed).
 document.getElementById('modeInfo').addEventListener('toggle', e => {
